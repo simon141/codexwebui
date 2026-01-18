@@ -112,6 +112,29 @@ function broadcast(event, data) {
   }
 }
 
+function shellEscape(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+function spawnCodexProcess(args) {
+  // Use a PTY on POSIX so Codex doesn't reject stdin as non-terminal.
+  const spawnEnv = { ...process.env, TERM: 'xterm-256color' };
+  if (process.platform !== 'win32') {
+    const cmd = [CODEX_CMD, ...args].map(shellEscape).join(' ');
+    const scriptArgs = ['-q', '-c', cmd, '/dev/null'];
+    return spawn('script', scriptArgs, {
+      cwd: WORKDIR,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: spawnEnv
+    });
+  }
+  return spawn(CODEX_CMD, args, {
+    cwd: WORKDIR,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: spawnEnv
+  });
+}
+
 // Keep SSE alive through proxies
 setInterval(() => {
   for (const res of sseClients) {
@@ -267,14 +290,8 @@ function startCodexIfNeeded(cb) {
     }
   }
 
-  // Explicitly configure stdio to avoid "stdout is not a terminal" errors
-  // Pass environment with TERM set to help Codex run in non-TTY mode
-  const spawnEnv = { ...process.env, TERM: 'dumb' };
-  codexProc = spawn(CODEX_CMD, args, { 
-    cwd: WORKDIR, 
-    stdio: ['pipe', 'pipe', 'pipe'],
-    env: spawnEnv
-  });
+  // Spawn Codex under a PTY (via script on POSIX) so stdin is a terminal.
+  codexProc = spawnCodexProcess(args);
 
   codexProc.stdout.setEncoding('utf8');
   codexProc.stderr.setEncoding('utf8');
@@ -387,14 +404,8 @@ function startCodexWithResume(resumePath, cb) {
     if (resumePath) {
       args.push('-c', `experimental_resume=${resumePath}`);
     }
-    // Explicitly configure stdio to avoid "stdout is not a terminal" errors
-    // Pass environment with TERM set to help Codex run in non-TTY mode
-    const spawnEnv = { ...process.env, TERM: 'dumb' };
-    codexProc = spawn(CODEX_CMD, args, { 
-      cwd: WORKDIR, 
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: spawnEnv
-    });
+    // Spawn Codex under a PTY (via script on POSIX) so stdin is a terminal.
+    codexProc = spawnCodexProcess(args);
     codexProc.stdout.setEncoding('utf8');
     codexProc.stderr.setEncoding('utf8');
     codexProc.stderr.on('data', (d) => broadcast('stderr', { text: d.toString() }));
